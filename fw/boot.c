@@ -151,7 +151,7 @@ int main(void) {
 			break;
 			case ADDR:
 				for (int i=0; i < 4; i++) {
-					addr = addr + ( (c=uart_getc(TIMEOUT)) << i*8 );
+					addr += ((uint32_t) (c=uart_getc(TIMEOUT))) << i*8;
 					zlib_crc32(c, 0);
 				}
 				
@@ -160,7 +160,7 @@ int main(void) {
 
 			case SIZE:
 				for (int i=0; i < 2; i++) { 
-					size = size + ( (c=uart_getc(TIMEOUT)) << i*8 );
+					size += ( (uint32_t) (c=uart_getc(TIMEOUT)) ) << i*8;
 					zlib_crc32(c, 0);
 				}
 
@@ -169,7 +169,7 @@ int main(void) {
 			case CRC: 
 				
 				for (int i=0; i < 4; i++) 
-					crc32 = crc32 + ( uart_getc(TIMEOUT) << i*8 );
+					crc32 += ( (uint32_t) uart_getc(TIMEOUT) ) << i*8;
 
 				if (crc32 == zlib_crc32(0, CRCGET)) {
 					state = LOAD;
@@ -193,7 +193,7 @@ int main(void) {
 				
 				crc32 = 0;
 				for (int i=0; i<4; i++)
-					crc32 += ( uart_getc(TIMEOUT) << i*8 );
+					crc32 += ( (uint32_t) uart_getc(TIMEOUT) ) << i*8;
 					
 				if (zlib_crc32(0, CRCGET) == crc32) {
 					uart_putc('Y');
