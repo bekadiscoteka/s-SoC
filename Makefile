@@ -12,7 +12,7 @@ PORT   ?= /dev/ttyUSB1
 # Системный python: в нём есть pyserial, а python3 из oss-cad-suite его не видит.
 PYTHON ?= /usr/bin/python3
 
-RTL := rtl/soc.sv rtl/picorv32.v rtl/uart.sv rtl/ram.sv rtl/rom.sv
+RTL := rtl/soc.sv rtl/picorv32.v rtl/uart.sv rtl/ram.sv rtl/rom.sv rtl/spi.sv
 
 all: top.fs
 
@@ -28,7 +28,7 @@ nxtpnr/top_pnr.json: ysys/netlist.json $(CST) | nxtpnr
 		--freq 27 --log nxtpnr/nxtpnr.log --quiet
 
 top.fs: nxtpnr/top_pnr.json
-	gowin_pack -d $(FAMILY) -o $@ $<
+	gowin_pack -d $(FAMILY) --mspi_as_gpio -o $@ $<
 
 prog: top.fs
 	openFPGALoader -b $(BOARD) $<

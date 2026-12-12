@@ -2,7 +2,7 @@
 # Запускать из этой папки или из корня: make tests.
 
 PREFIX := riscv64-unknown-elf-
-RTL    := $(addprefix ../rtl/, soc.sv picorv32.v uart.sv ram.sv rom.sv)
+RTL    := $(addprefix ../rtl/, soc.sv picorv32.v uart.sv ram.sv rom.sv spi.sv)
 
 all: uart boot
 

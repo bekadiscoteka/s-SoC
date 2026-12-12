@@ -18,6 +18,8 @@ module tb_boot;
 	logic       clk = 0, reset = 0, uart_rx = 1;
 	logic       uart_tx;
 	logic [5:0] leds_n;
+	// SPI-флеш в этом тесте не участвует: miso держим в 1, как линию без ответа.
+	logic       mosi, sclk, cs_n, wp_n, hold_n, miso = 1;
 
 	picosoc #(.BAUD(115_200), .BOOTFILE(`BOOT_HEX)) soc (.*);
 

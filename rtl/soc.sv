@@ -38,8 +38,12 @@ module picosoc #(
 	output wire [5:0] leds_n, 
 
 	output logic uart_tx,
+	input        uart_rx,
+
+	output logic mosi, sclk, cs_n, hold_n, wp_n,
+	input        miso,
 	
-	input clk, reset, uart_rx
+	input clk, reset
 
 ); 
 	
@@ -85,25 +89,28 @@ module picosoc #(
 	/* =========== MMIO decoder ============== */
 
 	logic	ram_sel,
-		rom_sel,
-		led_sel,
-		uart_sel;
+			rom_sel,
+			led_sel,
+			uart_sel,
+			spi_sel;
 
-	wire uart_reg_sel = mem_addr[2];
+
+	wire status_sel = mem_addr[2];
 
 	always_comb begin
 		rom_sel  = 1'b0;
 		ram_sel  = 1'b0;
 		led_sel  = 1'b0;
 		uart_sel = 1'b0;
+		spi_sel  = 1'b0;
 
-		
 		if (mem_valid) 
 			unique case( mem_addr[31-:4] )
 				4'h0: rom_sel = 1;
 				4'h8: ram_sel = 1;
 				4'h1: led_sel = 1;
 				4'h2: uart_sel = 1;
+				4'h3: spi_sel = 1;
 				default: assert(0) else $fatal(0, "memory segment: %h is invalid\n", mem_addr[31-:4]);
 			endcase
 	end
@@ -173,7 +180,7 @@ module picosoc #(
         logic       uart_tx_busy;
 
 	logic [7:0] uart_status;
-	logic [7:0] rx_data;
+	logic [7:0] uart_rx_data;
 	
         logic       uart_rx_valid;
         logic       uart_rx_ack;
@@ -187,7 +194,7 @@ module picosoc #(
         uart #(
                 .CLK_HZ(27_000_000),
                 .BAUD  (BAUD)
-        ) uart0 (
+        ) uart_inst (
                 .clk     (clk),
                 .resetn  (resetn),
 
@@ -197,7 +204,7 @@ module picosoc #(
                 .tx      (uart_tx),    
 
                 .rx      (uart_rx),   
-                .rx_data (rx_data),
+                .rx_data (uart_rx_data),
                 .rx_valid(uart_rx_valid),
                 .rx_overrun(uart_rx_overrun),
                 .rx_overrun_clr(uart_rx_overrun_clr),
@@ -209,9 +216,57 @@ module picosoc #(
 		otherwise uart_tx data will be ignored
 	*/
 
-	assign uart_tx_start	=  mem_wstrb[0] && uart_sel && !uart_reg_sel && !mem_ready;	
-	assign uart_rx_ack	= !mem_wstrb[0] && uart_sel && !uart_reg_sel &&  mem_ready;
-	assign uart_rx_overrun_clr = mem_wstrb[0] && uart_sel && uart_reg_sel && !mem_ready && mem_wdata[2];
+	assign uart_tx_start	=  mem_wstrb[0] && uart_sel && !status_sel && !mem_ready;	
+	assign uart_rx_ack	= !mem_wstrb[0] && uart_sel && !status_sel &&  mem_ready;
+	assign uart_rx_overrun_clr = mem_wstrb[0] && uart_sel && status_sel && !mem_ready && mem_wdata[2];
+
+
+	/* ======== SPI module ======== */
+
+	assign hold_n = 1'b1;
+	assign wp_n   = 1'b1;
+
+	logic		spi_tx_valid;
+	logic [7:0]	spi_rx_data;
+	logic		spi_ready;
+	logic 		spi_status_valid;
+
+	spi #(.MODE(0)) spi_inst (
+		.clk(clk),
+		.rst_n(resetn),
+
+		.mosi(mosi),
+		.miso(miso),
+		.sclk(sclk),
+
+		.tx_data(mem_wdata[7:0]),
+		.tx_valid(spi_tx_valid),
+		
+		.rx_data(spi_rx_data),
+
+		.ready(spi_ready)
+	);
+
+	always_comb begin
+		spi_tx_valid = 1'b0;
+		spi_status_valid = 1'b0;
+
+		if (spi_sel && mem_wstrb[0] && mem_valid && !mem_ready)
+			if (status_sel) 
+				spi_status_valid = 1'b1;
+			else 
+				spi_tx_valid = 1'b1;
+	end
+
+	always_ff @(posedge clk) begin
+		if (!resetn) 
+			cs_n <= 1'b1;
+		else if (spi_status_valid)
+			cs_n <= !mem_wdata[1];
+	end
+
+	wire [7:0] spi_status = { 6'd0, !cs_n, !spi_ready };
+
 
 
 	/* ======= mem_rdata bus controller ========= */
@@ -225,10 +280,15 @@ module picosoc #(
 		else if (led_sel)
 			mem_rdata = { 26'd0, leds };
 		else if (uart_sel) 
-			if (uart_reg_sel) 
+			if (status_sel) 
 				mem_rdata = { 24'd0, uart_status };
 			else 
-				mem_rdata = { 24'd0, rx_data };
+				mem_rdata = { 24'd0, uart_rx_data };
+		else if (spi_sel)
+			if (status_sel)
+				mem_rdata = { 24'd0, spi_status };
+			else
+				mem_rdata = { 24'd0, spi_rx_data };
 	end
 
 

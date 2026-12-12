@@ -26,3 +26,14 @@ IO_PORT "leds_n[5]" PULL_MODE=UP DRIVE=8;
 IO_LOC "uart_tx" 69;
 IO_LOC "uart_rx" 70;
 
+// SPI
+
+IO_LOC "mosi" 61;
+IO_LOC "miso" 62;
+IO_LOC "cs_n" 60;
+IO_LOC "sclk" 59;
+IO_LOC "wp_n" 57;
+IO_LOC "hold_n" 63;
+
+IO_PORT "miso" PULL_MODE=UP;
+
