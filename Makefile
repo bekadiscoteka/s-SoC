@@ -1,7 +1,8 @@
 # picoSoC на Tang Nano 20K
 #   make         битстрим top.fs (загрузчик fw/boot.hex внутри)
 #   make prog    прошить битстрим в SRAM FPGA (до выключения питания)
-#   make load    собрать fw/app.bin и загрузить по UART, затем терминал
+#   make load    собрать fw/$(APP).bin и загрузить по UART, затем терминал
+#                (APP=spi_flash_test для fw/spi_flash_test.c, по умолчанию main)
 #   make tests   тесты в симуляции (test/Makefile)
 
 DEVICE := GW2AR-LV18QN88C8/I7
@@ -11,12 +12,13 @@ CST    := tangnano20k.cst
 PORT   ?= /dev/ttyUSB1
 # Системный python: в нём есть pyserial, а python3 из oss-cad-suite его не видит.
 PYTHON ?= /usr/bin/python3
+APP    ?= main
 
 RTL := rtl/soc.sv rtl/picorv32.v rtl/uart.sv rtl/ram.sv rtl/rom.sv rtl/spi.sv
 
 all: top.fs
 
-fw/boot.hex fw/app.bin: FORCE
+fw/boot.hex fw/$(APP).bin: FORCE
 	$(MAKE) -C fw $(@F)
 
 ysys/netlist.json: $(RTL) fw/boot.hex | ysys
@@ -33,7 +35,7 @@ top.fs: nxtpnr/top_pnr.json
 prog: top.fs
 	openFPGALoader -b $(BOARD) $<
 
-load: fw/app.bin
+load: fw/$(APP).bin
 	$(PYTHON) tools/load.py --port $(PORT) $<
 
 tests:

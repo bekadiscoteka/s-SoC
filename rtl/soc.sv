@@ -50,7 +50,6 @@ module picosoc #(
 
 
 
-
 	/**
 	**** reset logic ****
 	**/
@@ -88,6 +87,11 @@ module picosoc #(
 
 	/* =========== MMIO decoder ============== */
 
+	wire bus_pha0 = mem_valid && !mem_ready;
+	wire bus_pha1 = mem_valid &&  mem_ready;
+	wire bus_write = mem_wstrb != 0;
+	wire bus_read = !bus_write;
+
 	logic	ram_sel,
 			rom_sel,
 			led_sel,
@@ -115,12 +119,20 @@ module picosoc #(
 			endcase
 	end
 
+	/* ======== mem_ready signal ======== */
+
+
+	/*
+		mem_ready is hardwired for 
+		automatic 1'b1 response after 1 clock cycle for all MMIO devices. 
+	*/
+
 	always_ff @(posedge clk) begin
 
 		if ( !resetn ) 
 			mem_ready <= 1'b0;
 
-		else if ( mem_valid && !mem_ready )
+		else if ( bus_pha0 )
 			mem_ready <= 1'b1;
 		else 
 			mem_ready <= 1'b0;
@@ -152,7 +164,7 @@ module picosoc #(
 
 	assign ram_addr = mem_addr >> 2;
 
-	assign ram_we = (ram_sel && !mem_ready) ? mem_wstrb : '0;
+	assign ram_we = (ram_sel && bus_pha0) ? mem_wstrb : '0;
 
 	ram #(.WORDS(RAM_WORDS)) ram_inst(
 		.clk(clk),
@@ -177,13 +189,13 @@ module picosoc #(
 	/* ======== UART module ======== */
 
 	logic       uart_tx_start;   
-        logic       uart_tx_busy;
+	logic       uart_tx_busy;
 
 	logic [7:0] uart_status;
 	logic [7:0] uart_rx_data;
 	
-        logic       uart_rx_valid;
-        logic       uart_rx_ack;
+	logic       uart_rx_valid;
+	logic       uart_rx_ack;
 	logic       uart_rx_overrun;
 	logic       uart_rx_overrun_clr;
 
@@ -216,9 +228,9 @@ module picosoc #(
 		otherwise uart_tx data will be ignored
 	*/
 
-	assign uart_tx_start	=  mem_wstrb[0] && uart_sel && !status_sel && !mem_ready;	
-	assign uart_rx_ack	= !mem_wstrb[0] && uart_sel && !status_sel &&  mem_ready;
-	assign uart_rx_overrun_clr = mem_wstrb[0] && uart_sel && status_sel && !mem_ready && mem_wdata[2];
+	assign uart_tx_start		= mem_wstrb[0] && uart_sel && !status_sel && bus_pha0;	
+	assign uart_rx_ack			= !mem_wstrb[0] && uart_sel && !status_sel &&  bus_pha1;
+	assign uart_rx_overrun_clr 	= mem_wstrb[0] && mem_wdata[2] && uart_sel && status_sel && bus_pha0;
 
 
 	/* ======== SPI module ======== */
@@ -251,7 +263,7 @@ module picosoc #(
 		spi_tx_valid = 1'b0;
 		spi_status_valid = 1'b0;
 
-		if (spi_sel && mem_wstrb[0] && mem_valid && !mem_ready)
+		if (spi_sel && mem_wstrb[0] && bus_pha0)
 			if (status_sel) 
 				spi_status_valid = 1'b1;
 			else 
