@@ -1,140 +1,143 @@
-# Карта памяти и MMIO picoSoC
+# picoSoC memory map and MMIO
 
-Источник правды: декодер в `rtl/soc.sv`. Если документ с ним расходится, прав код.
+[Русский](mmio.md)
 
-## Декодер
+The source of truth is the decoder in `rtl/soc.sv`. If this document disagrees with it, the code is right.
 
-Устройство выбирают старшие 4 бита адреса (`mem_addr[31:28]`), остальные биты внутри сегмента
-устройство либо использует, либо игнорирует. Поэтому каждое устройство повторяется (алиасится)
-по всему своему сегменту в 256 МБ.
+## Decoder
 
-| Сегмент | Устройство | Используемые биты | Повторяется каждые |
+A device is selected by the top 4 address bits (`mem_addr[31:28]`). Within its segment a device
+either uses or ignores the remaining bits, so every device repeats (aliases) across its whole
+256 MB segment.
+
+| Segment | Device | Bits used | Repeats every |
 |---|---|---|---|
-| `0x0xxx_xxxx` | Boot ROM 4 КБ | `[11:2]` | 4 КБ |
-| `0x1xxx_xxxx` | Светодиоды | нет | любой адрес |
-| `0x2xxx_xxxx` | UART | `[2]` | 8 байт |
-| `0x3xxx_xxxx` | SPI-мастер | `[2]` | 8 байт |
-| `0x8xxx_xxxx` | RAM 32 КБ | `[14:2]` | 32 КБ |
-| остальные | нет | | |
+| `0x0xxx_xxxx` | Boot ROM 4 KB | `[11:2]` | 4 KB |
+| `0x1xxx_xxxx` | LEDs | none | any address |
+| `0x2xxx_xxxx` | UART | `[2]` | 8 bytes |
+| `0x3xxx_xxxx` | SPI master | `[2]` | 8 bytes |
+| `0x8xxx_xxxx` | RAM 32 KB | `[14:2]` | 32 KB |
+| others | none | | |
 
-Всегда пиши по каноническим адресам из таблиц ниже: алиасы исчезнут, если декодер станет точнее.
+Always use the canonical addresses from the tables below: the aliases will disappear if the decoder becomes stricter.
 
-Неизвестный сегмент: в симуляции `$fatal`, в железе CPU получает `mem_ready`, чтение даёт 0,
-запись теряется. Ошибку никто не видит.
+Unknown segment: `$fatal` in simulation; in hardware the CPU gets `mem_ready`, reads return 0
+and writes are dropped. Nobody sees the error.
 
-Каждый доступ занимает два такта: `mem_ready` выставляется регистром на такт после `mem_valid`.
+Every access takes two cycles: `mem_ready` is registered and comes one cycle after `mem_valid`.
 
-## Память
+## Memory
 
-| Адрес | Размер | Что |
+| Address | Size | What |
 |---|---|---|
-| `0x0000_0000` | 4 КБ | Boot ROM, `fw/boot.hex` через `$readmemh`. Отсюда CPU стартует после сброса. Запись игнорируется. |
-| `0x8000_0000` | 30 КБ | Программа пользователя (`fw/app.ld`), точка входа всегда здесь |
-| `0x8000_7800` | 1 КБ | Стек загрузчика, растёт вниз от `0x8000_7C00` |
-| `0x8000_7C00` | 1 КБ | `BOOTRAM`: `.data` и `.bss` загрузчика (`fw/boot.ld`) |
+| `0x0000_0000` | 4 KB | Boot ROM, `fw/boot.hex` via `$readmemh`. The CPU starts here after reset. Writes are ignored. |
+| `0x8000_0000` | 30 KB | User program (`fw/app.ld`); the entry point is always here |
+| `0x8000_7800` | 1 KB | Bootloader stack, grows down from `0x8000_7C00` |
+| `0x8000_7C00` | 1 KB | `BOOTRAM`: bootloader `.data` and `.bss` (`fw/boot.ld`) |
 
-RAM поддерживает запись байтами и полусловами (`sb`, `sh`) через `mem_wstrb`.
-Сброс RAM не очищает и не инициализирует: после S1 там лежит то, что было до него.
+RAM supports byte and halfword writes (`sb`, `sh`) through `mem_wstrb`.
+Reset neither clears nor initialises RAM: after S1 it holds whatever was there before.
 
-## Регистры
+## Registers
 
-### Светодиоды, `0x1000_0000`
+### LEDs, `0x1000_0000`
 
-| Биты | Доступ | Что |
+| Bits | Access | What |
 |---|---|---|
-| `[5:0]` | R/W | 1 = светодиод горит. Инверсия под активный ноль сделана в железе (`leds_n`). |
+| `[5:0]` | R/W | 1 = LED on. The inversion for the active-low LEDs is done in hardware (`leds_n`). |
 | `[31:6]` | R | 0 |
 
-Запись срабатывает только при `mem_wstrb[0]`: подходят `sb` или `sw` по самому адресу,
-`sb` по `0x1000_0001` теряется. После сброса 0, все светодиоды погашены.
+A write takes effect only with `mem_wstrb[0]`: `sb` or `sw` to the address itself work,
+`sb` to `0x1000_0001` is lost. Reset value 0, all LEDs off.
 
-### UART: данные, `0x2000_0000`
+### UART: data, `0x2000_0000`
 
-115200 8N1, делитель 234 (ошибка 0,16 %).
+115200 8N1, divider 234 (0.16 % error).
 
-| Доступ | Что |
+| Access | What |
 |---|---|
-| Запись | Отправить младший байт. **Если `TX_BUSY = 1`, байт теряется**: очереди нет. |
-| Чтение | Последний принятый байт. **Побочный эффект:** снимает `RX_VALID`. |
+| Write | Send the low byte. **If `TX_BUSY = 1`, the byte is lost**: there is no queue. |
+| Read | Last received byte. **Side effect:** clears `RX_VALID`. |
 
-Если байта нет, чтение возвращает старый байт. Сначала проверь `RX_VALID`.
+If no byte has arrived, a read returns the old one. Check `RX_VALID` first.
 
-### UART: статус, `0x2000_0004`
+### UART: status, `0x2000_0004`
 
-| Бит | Имя | Доступ | Что |
+| Bit | Name | Access | What |
 |---|---|---|---|
-| 0 | `RX_VALID` | R | Пришёл байт, ещё не прочитан. Снимается чтением регистра данных. |
-| 1 | `TX_BUSY` | R | Передатчик занят, запись данных сейчас игнорируется. |
-| 2 | `RX_OVER` | R/W1C | Пришёл новый байт, пока старый не был прочитан: старый потерян. Держится до записи 1 в этот бит. Чтение данных его не снимает. |
+| 0 | `RX_VALID` | R | A byte has arrived and has not been read. Cleared by reading the data register. |
+| 1 | `TX_BUSY` | R | Transmitter busy; data writes are ignored now. |
+| 2 | `RX_OVER` | R/W1C | A new byte arrived before the old one was read: the old one is lost. Stays set until 1 is written to this bit. Reading data does not clear it. |
 | `[31:3]` | | R | 0 |
 
-Отправка: ждать `TX_BUSY = 0`, записать байт.
-Приём: ждать `RX_VALID = 1`, прочитать байт. `RX_OVER` проверять, когда потеря важна.
+Sending: wait for `TX_BUSY = 0`, write the byte.
+Receiving: wait for `RX_VALID = 1`, read the byte. Check `RX_OVER` when losing a byte matters.
 
-При непрерывном потоке байты приходят каждые ~87 мкс (~2340 тактов): за это время нужно забрать предыдущий.
+In a continuous stream a byte arrives every ~87 µs (~2340 cycles): the previous one must be taken within that time.
 
-### SPI-мастер
+### SPI master
 
-Сдвиг байта в `rtl/spi.sv` (`MODE(0)`), регистр `CS` и привязка к шине в `rtl/soc.sv`.
+Byte shifting is in `rtl/spi.sv` (`MODE(0)`); the `CS` register and the bus glue are in `rtl/soc.sv`.
 
-Ведёт SPI-флеш (та же микросхема, где лежит битстрим). Mode 0: `SCK` в покое 0, slave защёлкивает
-`MOSI` по фронту `SCK`, мастер выставляет следующий бит по спаду и защёлкивает `MISO` по фронту.
-Старший бит первым. `SCK` = clk / 2 = 13,5 МГц, на бит 2 такта `clk`, на байт 16.
+Drives the SPI flash (the same chip that holds the bitstream). Mode 0: `SCK` idles at 0, the slave
+latches `MOSI` on the rising edge of `SCK`, the master drives the next bit on the falling edge and
+latches `MISO` on the rising edge. MSB first. `SCK` = clk / 2 = 13.5 MHz, 2 `clk` cycles per bit, 16 per byte.
 
-Каждая запись в регистр данных — это **обмен**: байт CPU уходит на `MOSI`, одновременно
-с `MISO` вдвигается байт флеш. Чтобы получить байт от флеш, запиши фиктивный (`0x00`), дождись
-`BUSY = 0` и прочитай.
+Every write to the data register is an **exchange**: the CPU byte goes out on `MOSI` while the
+flash byte is shifted in from `MISO`. To get a byte from the flash, write a dummy byte (`0x00`),
+wait for `BUSY = 0` and read.
 
-#### SPI: данные, `0x3000_0000`
+#### SPI: data, `0x3000_0000`
 
-| Доступ | Что |
+| Access | What |
 |---|---|
-| Запись | Запустить обмен младшим байтом (нужен `mem_wstrb[0]`). Ровно один обмен на транзакцию шины. **Если `BUSY = 1`, запись теряется.** |
-| Чтение | Байт, принятый последним обменом. Побочных эффектов нет. |
+| Write | Start an exchange with the low byte (needs `mem_wstrb[0]`). Exactly one exchange per bus transaction. **If `BUSY = 1`, the write is lost.** |
+| Read | Byte received by the last exchange. No side effects. |
 
-#### SPI: управление и статус, `0x3000_0004`
+#### SPI: control and status, `0x3000_0004`
 
-| Бит | Имя | Доступ | Что |
+| Bit | Name | Access | What |
 |---|---|---|---|
-| 0 | `BUSY` | R | Идёт обмен. Запись в этот бит игнорируется. |
-| 1 | `CS` | R/W | 1 = флеш выбрана (`cs_n = 0`). Пишется при `mem_wstrb[0]`. |
+| 0 | `BUSY` | R | Exchange in progress. Writes to this bit are ignored. |
+| 1 | `CS` | R/W | 1 = flash selected (`cs_n = 0`). Written with `mem_wstrb[0]`. |
 | `[31:2]` | | R | 0 |
 
-После сброса: `BUSY = 0`, `CS = 0`, данные 0.
+After reset: `BUSY = 0`, `CS = 0`, data 0.
 
-`CS` меняй только при `BUSY = 0`: железо от смены посреди обмена не защищает, байт оборвётся.
-Транзакция флеш — всё, что между `CS = 1` и `CS = 0`. Подъём `CS` её завершает.
+Change `CS` only when `BUSY = 0`: the hardware does not guard against a change mid-exchange, the byte would be cut off.
+A flash transaction is everything between `CS = 1` and `CS = 0`. Raising `CS` ends it.
 
-#### Последовательности
+#### Sequences
 
-Чтение JEDEC ID (команда `0x9F`):
-
-1. `CS = 1`
-2. записать `0x9F`, ждать `BUSY = 0`; принятый байт мусорный, флеш ещё не получила команду
-3. три раза: записать `0x00`, ждать `BUSY = 0`, прочитать → производитель, тип, объём
-4. `CS = 0`
-
-Чтение данных (команда `0x03`, 24-битный адрес):
+Reading the JEDEC ID (command `0x9F`):
 
 1. `CS = 1`
-2. записать `0x03`, `A[23:16]`, `A[15:8]`, `A[7:0]`, после каждого ждать `BUSY = 0`; ответы не нужны
-3. N раз: записать `0x00`, ждать, прочитать; флеш сама наращивает адрес
+2. write `0x9F`, wait for `BUSY = 0`; the received byte is garbage, the flash has not got the command yet
+3. three times: write `0x00`, wait for `BUSY = 0`, read → manufacturer, memory type, capacity
 4. `CS = 0`
 
-**Только чтение.** Команды записи и стирания (`0x02`, `0x20`, `0xD8`, `0xC7`, `0x06`) не посылать:
-во флеш лежит битстрим.
+Reading data (command `0x03`, 24-bit address):
 
-#### Пины
+1. `CS = 1`
+2. write `0x03`, `A[23:16]`, `A[15:8]`, `A[7:0]`, waiting for `BUSY = 0` after each; the replies are not needed
+3. N times: write `0x00`, wait, read; the flash increments the address itself
+4. `CS = 0`
 
-| Сигнал | Пин | Направление | Примечание |
+**Read only.** Do not send write or erase commands (`0x02`, `0x20`, `0xD8`, `0xC7`, `0x06`):
+the flash holds the bitstream.
+
+#### Pins
+
+| Signal | Pin | Direction | Note |
 |---|---|---|---|
-| `cs_n` | 60 | выход | 1 в покое |
-| `sclk` | 59 | выход | 0 в покое (mode 0) |
-| `mosi` | 61 | выход | MSPI_DI флеш |
-| `miso` | 62 | вход | MSPI_DO флеш; синхронизатор не нужен, данные идут в ответ на наш `SCK` |
-| `wp_n` | 57 | выход | постоянно 1 (**порта в `soc.sv` пока нет**) |
-| `hold_n` | 63 | выход | постоянно 1, иначе флеш может встать на паузу (**порта в `soc.sv` пока нет**) |
+| `cs_n` | 60 | output | 1 when idle |
+| `sclk` | 59 | output | 0 when idle (mode 0) |
+| `mosi` | 61 | output | flash MSPI_DI |
+| `miso` | 62 | input | flash MSPI_DO; `PULL_MODE=UP`; no synchroniser needed, the data comes in response to our `SCK` |
+| `wp_n` | 57 | output | always 1 |
+| `hold_n` | 63 | output | always 1, otherwise the flash may pause |
 
-Пины MSPI отдаются под GPIO только с `gowin_pack --mspi_as_gpio` (стоит в `Makefile`). Обратно логике
-конфигурации они возвращаются только при новой загрузке битстрима, S1 их не трогает.
-В `.cst` эти пины пока не прописаны. На плате не проверено.
+The MSPI pins are available as GPIO only with `gowin_pack --mspi_as_gpio` (set in the `Makefile`). They go back
+to the configuration logic only when a bitstream is loaded again; S1 does not affect them.
+Verified on the board (2026-12-14): JEDEC ID `0B 40 17` (8 MB), a `0x03` read at `0x000000`
+returns the start of the bitstream (`FF`×22, `A5 C3`).
