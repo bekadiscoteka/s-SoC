@@ -8,6 +8,11 @@
 //   2. верный заголовок, испорченные данные -> 'Y', 'N', снова '>'
 //   3. верный заголовок и данные            -> 'Y', 'Y', программа печатает "OK!"
 //
+// Тишина (стадия 1 спецификации): после 'N' загрузчик ждёт QUIET_MS = 50 мс без байтов
+// и только потом шлёт '>'. В случае 1 линия молчит: '>' через 50 мс после 'N'.
+// В случае «мусор» после 'N' 80 мс идут байты каждые 10 мс: '>' не раньше чем через
+// 50 мс после последнего, затем загрузка работает (мусор выброшен, а не принят за магию).
+//
 // Запуск: make -C test boot. Волны: vvp -n build/boot.vvp +vcd
 
 module tb_boot;
@@ -32,7 +37,7 @@ module tb_boot;
 	endtask
 
 	initial begin
-		#400ms;
+		#800ms;
 		fail("таймаут");
 	end
 
@@ -111,9 +116,24 @@ module tb_boot;
 			fail($sformatf("ждали '%c', пришло '%c'", want, b));
 	endtask
 
+	// ---------------- тишина перед '>' ----------------
+
+	localparam realtime QUIET = 50ms;
+
+	// '>' должен прийти через QUIET после t0 (с запасом на сам байт '>', ~87 мкс).
+	task automatic expect_prompt_after_quiet(input realtime t0);
+		realtime dt;
+		wait_for(">");
+		dt = $realtime - t0;
+		if (dt < QUIET - 0.1ms || dt > QUIET + 1ms)
+			fail($sformatf("'>' через %0.2f мс после последнего байта, ждали %0.0f мс тишины",
+			               dt / 1ms, QUIET / 1ms));
+	endtask
+
 	// ---------------- сценарий ----------------
 
 	string app_out = "OK!";
+	realtime t_last;
 
 	initial begin
 		logic [7:0] b;
@@ -129,7 +149,21 @@ module tb_boot;
 		phase = "1: заголовок с плохим CRC";
 		send_frames(0, 16, 15);
 		expect_reply("N");
-		wait_for(">");
+		expect_prompt_after_quiet($realtime);
+
+		phase = "тишина: мусор после 'N'";
+		send_frames(0, 16, 15);
+		expect_reply("N");
+		for (int i = 0; i < 8; i++) begin
+			send_byte(8'h55);
+			if (i < 7)
+				#10ms;
+		end
+		t_last = $realtime;
+		foreach (rx_q[i])
+			if (rx_q[i] == ">")
+				fail("'>' пришёл, пока на линии ещё шли байты");
+		expect_prompt_after_quiet(t_last);
 
 		phase = "2: плохие данные";
 		send_frames(0, 16);

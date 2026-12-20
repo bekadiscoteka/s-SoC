@@ -4,7 +4,7 @@
 // читает флеш и печатает результат. Тест ищет в выводе ожидаемые куски по порядку,
 // так что текст вокруг них автор может менять свободно.
 //
-//   JEDEC ID           EF4017                       (flash_model: ID0..ID2)
+//   JEDEC ID           0B4017                       (flash_model: ID0..ID2)
 //   регистр статуса    00
 //   чтение 0x000000    00 01 02 ... 0F              (byte_at: младший байт адреса)
 //   чтение 0x500000    FF x16                        (byte_at: пусто)
@@ -171,7 +171,7 @@ module tb_spi;
 		send_frames(16, frames.size() - 16);
 		expect_reply("Y");
 
-		expect_line("ID:",        "EF4017");
+		expect_line("ID:",        "0B4017");
 		expect_line("register:",  "00");
 		expect_line("0x00000000", data_lo.substr(0, data_lo.len() - 2));
 		expect_line("0x500000",   data_hi.substr(0, data_hi.len() - 2));

@@ -3,6 +3,8 @@
 #   make prog    прошить битстрим в SRAM FPGA (до выключения питания)
 #   make load    собрать fw/$(APP).bin и загрузить по UART, затем терминал
 #                (APP=spi_flash_test для fw/spi_flash_test.c, по умолчанию main)
+#   make flash   записать образ fw/$(APP).img в SPI-флеш по 0x500000 (APP как у load)
+#   make prog-flash  записать битстрим во флеш: FPGA загрузится сама при включении
 #   make tests   тесты в симуляции (test/Makefile)
 
 DEVICE := GW2AR-LV18QN88C8/I7
@@ -38,6 +40,18 @@ prog: top.fs
 load: fw/$(APP).bin
 	$(PYTHON) tools/load.py --port $(PORT) $<
 
+# Смещение и формат образа: doc/bootloader.md. Битстрим занимает начало флеш (~907 КБ).
+FLASH_IMAGE := 0x500000
+
+fw/$(APP).img: FORCE
+	$(MAKE) -C fw $(@F)
+
+flash: fw/$(APP).img
+	openFPGALoader -b $(BOARD) --external-flash -o $(FLASH_IMAGE) --file-type bin --verify $<
+
+prog-flash: top.fs
+	openFPGALoader -b $(BOARD) -f $<
+
 tests:
 	$(MAKE) -C test
 
@@ -51,4 +65,4 @@ clean:
 
 FORCE:
 
-.PHONY: all prog load tests clean FORCE
+.PHONY: all prog prog-flash load flash tests clean FORCE

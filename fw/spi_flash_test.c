@@ -125,6 +125,10 @@ int main(void) {
     SPI_STATUS &= ~SPI_CS_FLAG;
 
     uart_puts("SPI flash test completed.\n\r");
+
+    while(1)
+    ;
+    
     return 0;
 }
 

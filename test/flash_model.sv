@@ -6,6 +6,9 @@
 //   0x9F  JEDEC ID: ID0, ID1, ID2, дальше 00
 //   0x05  регистр статуса: STATUS, повторяется
 //   0x03  чтение: 3 байта адреса (старший первым), дальше byte_at(адрес++)
+//
+// Содержимое: ниже 0x500000 младший байт адреса (00 01 02 ...); с 0x500000 образ из файла
+// +IMAGE=<hex, байт на строку> (tools/mkimg.py --hex), без него и дальше образа FF (пусто).
 //   0xAB  выход из power-down: ответа нет
 //
 // Как настоящая флеш: команда — только первый байт после спада cs_n; в фазе ответа
@@ -16,7 +19,7 @@
 // это почти всегда новая команда, отправленная без подъёма cs_n.
 
 module flash_model #(
-	parameter logic [7:0] ID0 = 8'hEF,   // Winbond
+	parameter logic [7:0] ID0 = 8'h0B,   // как на плате (2026-12-14): XTX
 	parameter logic [7:0] ID1 = 8'h40,
 	parameter logic [7:0] ID2 = 8'h17,   // 2^23 = 8 МБ
 	parameter logic [7:0] STATUS = 8'h00,
@@ -26,9 +29,27 @@ module flash_model #(
 	output logic miso
 );
 
-	// Содержимое: ниже 0x500000 младший байт адреса (00 01 02 ...), выше пусто (FF).
+	localparam int IMG_BASE = 24'h500000;
+	localparam int IMG_SIZE = 32768;
+	logic [7:0] img [0:IMG_SIZE-1];
+
+	initial begin
+		string f;
+		for (int i = 0; i < IMG_SIZE; i++)
+			img[i] = 8'hFF;
+		if ($value$plusargs("IMAGE=%s", f)) begin
+			$display("flash: образ %s по %06h", f, IMG_BASE);
+			$readmemh(f, img);
+		end
+	end
+
 	function automatic logic [7:0] byte_at(input logic [23:0] a);
-		return (a < 24'h500000) ? a[7:0] : 8'hFF;
+		if (a < IMG_BASE)
+			return a[7:0];
+		else if (a < IMG_BASE + IMG_SIZE)
+			return img[a - IMG_BASE];
+		else
+			return 8'hFF;
 	endfunction
 
 	typedef enum { CMD, ID, STAT, ADDR, DATA, SILENT } state_t;
