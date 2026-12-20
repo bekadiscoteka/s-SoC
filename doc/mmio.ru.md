@@ -1,6 +1,6 @@
 # Карта памяти и MMIO picoSoC
 
-[English](mmio.en.md)
+[English](mmio.md)
 
 Источник правды: декодер в `rtl/soc.sv`. Если документ с ним расходится, прав код.
 

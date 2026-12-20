@@ -1,6 +1,6 @@
 # picoSoC memory map and MMIO
 
-[Русский](mmio.md)
+[Русский](mmio.ru.md)
 
 The source of truth is the decoder in `rtl/soc.sv`. If this document disagrees with it, the code is right.
 
