@@ -18,7 +18,8 @@ Registers and memory map: [`doc/mmio.md`](doc/mmio.md). Boot protocol: [`doc/boo
 ## Status
 
 - Working on the board: loading programs over UART, LEDs, reading the SPI flash, starting a program from flash.
-- Next: 8 MB SDRAM, then VexRiscv with a cache.
+- The project is complete as a hand-built SoC; ideas for later are listed under [Future work](#future-work).
+- Running Doom moves to a separate LiteX-based project.
 
 ## Requirements
 
@@ -45,7 +46,9 @@ The UART port defaults to `/dev/ttyUSB1`; override it with `make load PORT=/dev/
 
 ## Writing a program
 
-1. Create `fw/<name>.c` with a `main` function. Device registers are described in `doc/mmio.md`.
+1. Create `fw/<name>.c` with a `main` function. `#include <peripherals.h>` gives the register
+   definitions and helpers for the UART, LEDs, delays and reading the SPI flash (`fw/include/peripherals.h`,
+   linked into every program; unused functions are dropped). Registers are described in `doc/mmio.md`.
 2. Run `make prog` (once after power-up), then `make load APP=<name>`.
 
 ## Booting
@@ -94,3 +97,18 @@ doc/    memory map and bootloader protocol
 
 `gowin_pack` is called with `--mspi_as_gpio`: without this flag the configuration flash pins
 are not available to the design after the FPGA has loaded.
+
+## Future work
+
+Ideas, not plans. Everything stays hand-written, without SoC frameworks.
+
+- **SDRAM controller** for the 8 MB SDRAM inside the GW2AR package, as a separate memory region
+  (for example `0x4000_0000`). The bootloader and its stack stay in BSRAM, so a memory test
+  can run from the bootloader and report over UART.
+- **Timer and interrupts**: a cycle timer with a compare register and the PicoRV32 IRQ
+  interface, so programs stop busy-waiting on `rdcycle`.
+- **HDMI output**: a small framebuffer or text mode in BSRAM.
+- **Multiplication and division**: enable `ENABLE_MUL`/`ENABLE_DIV` (with `-march=rv32im`)
+  or link `libgcc`.
+- **Bus errors**: decide what an access to an unmapped address should do in hardware
+  (today the CPU gets `mem_ready` and 0).
